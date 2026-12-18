@@ -137,6 +137,9 @@ namespace gbe
 
   /*! Scalarize all vector op instructions */
   llvm::FunctionPass* createScalarizePass();
+
+  /*! Lower instructions newer than the Gen writer (fneg, freeze) */
+  llvm::FunctionPass* createLowerUnaryOpsPass();
   /*! Remove/add NoDuplicate function attribute for barrier functions. */
   llvm::ModulePass* createBarrierNodupPass(bool);
 

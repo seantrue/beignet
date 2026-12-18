@@ -372,6 +372,7 @@ namespace gbe
       passes.add(createGVNPass());                 // Remove redundancies
     passes.add(createPrintfParserPass(unit));
     passes.add(createExpandConstantExprPass());    // expand ConstantExpr
+    passes.add(createLowerUnaryOpsPass());         // fneg/freeze -> forms the backend knows
     passes.add(createScalarizePass());             // Expand all vector ops
     passes.add(createExpandLargeIntegersPass());   // legalize large integer operation
     passes.add(createInstructionCombiningPass());  // legalize will generate some silly instructions
@@ -393,6 +394,7 @@ namespace gbe
     if (profiling) {
       passes.add(createProfilingInserterPass(profiling, unit));     // insert the time stamp for profiling.
     }
+    passes.add(createLowerUnaryOpsPass());         // fneg/freeze -> forms the backend knows
     passes.add(createScalarizePass());             // Expand all vector ops
 
     if(OCL_OUTPUT_CFG)

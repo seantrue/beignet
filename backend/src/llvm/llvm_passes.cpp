@@ -374,5 +374,108 @@ namespace gbe
   FunctionPass *createRemoveGEPPass(const ir::Unit &unit) {
     return new GenRemoveGEPPasss(unit);
   }
+
+  /* LLVM >= 8 emits `fneg` as a UnaryOperator and LLVM >= 10 may emit
+   * `freeze`; neither the scalarizer nor the Gen writer knows them, and in
+   * release builds the NOT_SUPPORTED assert is compiled out, leaving a
+   * dangling register. Rewrite them into forms the backend handles:
+   *   fneg x   -> fsub -0.0, x   (bit-identical: flips only the sign bit)
+   *   freeze x -> x
+   * InstCombine canonicalizes fsub -0.0 back to fneg, so this must run after
+   * the last InstCombine and before each Scalarize pass. */
+  class LowerUnaryOps : public FunctionPass {
+    /* Integer intrinsics InstCombine forms from idioms since LLVM 12 */
+    static Value *lowerIntrinsic(IntrinsicInst *II) {
+      IRBuilder<> B(II);
+      Value *a = II->getArgOperand(0);
+      Value *b = II->getArgOperand(1);
+      switch (II->getIntrinsicID()) {
+        case Intrinsic::abs:
+          return B.CreateSelect(B.CreateICmpSLT(a, Constant::getNullValue(a->getType())),
+                                B.CreateNeg(a), a);
+        case Intrinsic::smin: return B.CreateSelect(B.CreateICmpSLT(a, b), a, b);
+        case Intrinsic::smax: return B.CreateSelect(B.CreateICmpSGT(a, b), a, b);
+        case Intrinsic::umin: return B.CreateSelect(B.CreateICmpULT(a, b), a, b);
+        case Intrinsic::umax: return B.CreateSelect(B.CreateICmpUGT(a, b), a, b);
+        case Intrinsic::fshl:
+        case Intrinsic::fshr: {
+          Type *Ty = a->getType();
+          Value *c = II->getArgOperand(2);
+          unsigned w = Ty->getScalarSizeInBits();
+          Value *W = ConstantInt::get(Ty, w);
+          Value *sh = B.CreateURem(c, W);
+          Value *inv = B.CreateSub(W, sh);
+          bool left = II->getIntrinsicID() == Intrinsic::fshl;
+          Value *hi = B.CreateShl(a, left ? sh : inv);
+          Value *lo = B.CreateLShr(b, left ? inv : sh);
+          Value *isZero = B.CreateICmpEQ(sh, Constant::getNullValue(Ty));
+          return B.CreateSelect(isZero, left ? a : b, B.CreateOr(hi, lo));
+        }
+        case Intrinsic::copysign: {
+          // (|a| bits) | (sign bit of b)
+          Type *FTy = a->getType();
+          Type *ITy = FTy->isVectorTy()
+            ? (Type*)FixedVectorType::get(B.getIntNTy(FTy->getScalarSizeInBits()),
+                                          cast<FixedVectorType>(FTy)->getNumElements())
+            : (Type*)B.getIntNTy(FTy->getScalarSizeInBits());
+          APInt sign = APInt::getSignMask(FTy->getScalarSizeInBits());
+          Value *mag = B.CreateAnd(B.CreateBitCast(a, ITy), ConstantInt::get(ITy, ~sign));
+          Value *sgn = B.CreateAnd(B.CreateBitCast(b, ITy), ConstantInt::get(ITy, sign));
+          return B.CreateBitCast(B.CreateOr(mag, sgn), FTy);
+        }
+        case Intrinsic::minnum:
+        case Intrinsic::maxnum: {
+          // IEEE minNum/maxNum: if one operand is NaN, return the other.
+          bool isMin = II->getIntrinsicID() == Intrinsic::minnum;
+          Value *pick = B.CreateSelect(isMin ? B.CreateFCmpOLT(a, b) : B.CreateFCmpOGT(a, b), a, b);
+          return B.CreateSelect(B.CreateFCmpUNO(b, b), a, pick);
+        }
+        default: return II;
+      }
+    }
+  public:
+    static char ID;
+    LowerUnaryOps() : FunctionPass(ID) {}
+    virtual bool runOnFunction(Function &F) {
+      SmallVector<Instruction*, 16> worklist;
+      for (auto &BB : F)
+        for (auto &I : BB) {
+          if (I.getOpcode() == Instruction::FNeg) worklist.push_back(&I);
+          else if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(&I)) {
+            switch (II->getIntrinsicID()) {
+              case Intrinsic::abs:
+              case Intrinsic::smin: case Intrinsic::smax:
+              case Intrinsic::umin: case Intrinsic::umax:
+              case Intrinsic::fshl: case Intrinsic::fshr:
+              case Intrinsic::copysign:
+              case Intrinsic::minnum: case Intrinsic::maxnum:
+                worklist.push_back(&I); break;
+              default: break;
+            }
+          }
+#if LLVM_VERSION_MAJOR >= 10
+          else if (isa<FreezeInst>(I)) worklist.push_back(&I);
+#endif
+        }
+      for (Instruction *I : worklist) {
+        Value *repl;
+        if (IntrinsicInst *II = dyn_cast<IntrinsicInst>(I)) {
+          repl = lowerIntrinsic(II);
+        } else if (I->getOpcode() == Instruction::FNeg) {
+          Value *src = I->getOperand(0);
+          repl = BinaryOperator::Create(Instruction::FSub,
+                   ConstantFP::getNegativeZero(src->getType()), src, "", I);
+          cast<Instruction>(repl)->copyFastMathFlags(I);
+          repl->takeName(I);
+        } else
+          repl = I->getOperand(0);
+        I->replaceAllUsesWith(repl);
+        I->eraseFromParent();
+      }
+      return !worklist.empty();
+    }
+  };
+  char LowerUnaryOps::ID = 0;
+  FunctionPass *createLowerUnaryOpsPass() { return new LowerUnaryOps(); }
 } /* namespace gbe */
 

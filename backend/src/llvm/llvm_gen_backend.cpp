@@ -780,7 +780,12 @@ namespace gbe
                   bool dwAligned, bool fixedBTI);
     // handle load of dword/qword with unaligned address
     void emitUnalignedDQLoadStore(ir::Register ptr, Value *llvmValues, ir::AddressSpace addrSpace, ir::Register bti, bool isLoad, bool dwAligned, bool fixedBTI);
-    void visitInstruction(Instruction &I) {NOT_SUPPORTED;}
+    void visitInstruction(Instruction &I) {
+      // Asserts are compiled out in release builds; an unhandled instruction
+      // would otherwise leave a dangling register and crash much later.
+      llvm::errs() << "beignet: unsupported LLVM instruction: " << I << "\n";
+      abort();
+    }
     ir::PrintfSet::PrintfFmt* getPrintfInfo(CallInst* inst) {
       if (unit.printfs.find((void *)inst) == unit.printfs.end())
         return NULL;
@@ -4890,7 +4895,9 @@ namespace gbe
             ctx.ALU1(ir::OP_ABS, getType(ctx, (*AI)->getType()), dst, src);
             break;
           }
-          default: NOT_IMPLEMENTED;
+          default:
+            llvm::errs() << "beignet: unsupported LLVM intrinsic: " << I << "\n";
+            abort();
         }
       } else {
         // Get the name of the called function and handle it
