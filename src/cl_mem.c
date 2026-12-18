@@ -1936,7 +1936,8 @@ cl_mem_copy_buffer_rect(cl_command_queue queue, cl_event event, cl_mem src_buf, 
     cl_int src_offset = src_origin[2]*src_slice_pitch + src_origin[1]*src_row_pitch + src_origin[0];
     cl_int dst_offset = dst_origin[2]*dst_slice_pitch + dst_origin[1]*dst_row_pitch + dst_origin[0];
     cl_int size = region[0]*region[1]*region[2];
-    ret = cl_mem_copy(queue, NULL, src_buf, dst_buf,src_offset, dst_offset, size);
+    /* Pass the caller's event: the dispatch path stores exec data in it. */
+    ret = cl_mem_copy(queue, event, src_buf, dst_buf,src_offset, dst_offset, size);
     return ret;
   }
 

@@ -404,20 +404,18 @@ namespace gbe {
   findSafeInstruction(SmallVector<Instruction*, 16> &toBeDeleted,
                            const BasicBlock::iterator &current,
                            bool reorder) {
+    // Resume at the first instruction from `current` on that will survive the
+    // merge. The old non-reorder shortcut (the instruction after the last
+    // element of toBeDeleted) assumed toBeDeleted was in program order; when
+    // it is not, that instruction can itself be erased, leaving the caller's
+    // iterator dangling (seen with LLVM 14 on pyopencl's Ranlux kernel).
+    (void)reorder;
     BasicBlock::iterator safe = current;
-    unsigned size = toBeDeleted.size();
-    if (reorder) {
-      BasicBlock *BB = &*current->getParent();
-      for (; safe != BB->end(); ++safe) {
-        if (std::find(toBeDeleted.begin(), toBeDeleted.end(), &*safe) ==
-            toBeDeleted.end())
-          break;
-      }
-    } else {
-      // TODO we should use the furthest instruction, so that the outer loop
-      // ends quicker.
-      safe = BasicBlock::iterator(toBeDeleted[size - 1]);
-      ++safe;
+    BasicBlock *BB = &*current->getParent();
+    for (; safe != BB->end(); ++safe) {
+      if (std::find(toBeDeleted.begin(), toBeDeleted.end(), &*safe) ==
+          toBeDeleted.end())
+        break;
     }
     return safe;
   }
