@@ -185,10 +185,10 @@ namespace gbe {
       newPtr = Builder.CreateIntToPtr(newAddr, ld->getPointerOperand()->getType());
     }
 
-    VectorType *vecTy = VectorType::get(ld->getType(), size);
+    FixedVectorType *vecTy = FixedVectorType::get(ld->getType(), size);
     Value *vecPtr = Builder.CreateBitCast(newPtr, PointerType::get(vecTy, addrSpace));
-    LoadInst *vecValue = Builder.CreateLoad(vecPtr);
-    vecValue->setAlignment(align);
+    LoadInst *vecValue = Builder.CreateLoad(vecTy, vecPtr);
+    if (align) vecValue->setAlignment(*align);
 
     for (unsigned i = 0; i < size; ++i) {
       Value *S = Builder.CreateExtractElement(vecValue, Builder.getInt32(i));
@@ -369,7 +369,7 @@ namespace gbe {
     Builder.SetInsertPoint(last);
 
     Type *dataTy = st->getValueOperand()->getType();
-    VectorType *vecTy = VectorType::get(dataTy, size);
+    FixedVectorType *vecTy = FixedVectorType::get(dataTy, size);
     Value * parent = UndefValue::get(vecTy);
     for(unsigned i = 0; i < size; i++) {
       parent = Builder.CreateInsertElement(parent, values[i], ConstantInt::get(IntegerType::get(st->getContext(), 32), i));
@@ -393,7 +393,7 @@ namespace gbe {
 
     Value *newPtr = Builder.CreateBitCast(newSPtr, PointerType::get(vecTy, addrSpace));
     StoreInst *newST = Builder.CreateStore(parent, newPtr);
-    newST->setAlignment(align);
+    if (align) newST->setAlignment(*align);
   }
 
   // Find the safe iterator (will not be deleted after the merge) we can

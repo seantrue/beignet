@@ -362,7 +362,11 @@ namespace gbe
     passes.add(createScalarReplAggregatesPass(64, true, -1, -1, 64));
 #endif
     passes.add(createLoadStoreOptimizationPass());
+    #if LLVM_VERSION_MAJOR >= 12
+    passes.add(createInstSimplifyLegacyPass());
+#else
     passes.add(createConstantPropagationPass());
+#endif
     passes.add(createPromoteMemoryToRegisterPass());
     if(optLevel > 0)
       passes.add(createGVNPass());                 // Remove redundancies
@@ -371,11 +375,19 @@ namespace gbe
     passes.add(createScalarizePass());             // Expand all vector ops
     passes.add(createExpandLargeIntegersPass());   // legalize large integer operation
     passes.add(createInstructionCombiningPass());  // legalize will generate some silly instructions
-    passes.add(createConstantPropagationPass());   // propagate constant after scalarize/legalize
+    #if LLVM_VERSION_MAJOR >= 12
+    passes.add(createInstSimplifyLegacyPass());
+#else
+    passes.add(createConstantPropagationPass());
+#endif   // propagate constant after scalarize/legalize
     passes.add(createExpandConstantExprPass());    // constant prop may generate ConstantExpr
     passes.add(createPromoteIntegersPass());       // align integer size to power of two
     passes.add(createRemoveGEPPass(unit));         // Constant prop may generate gep
+    #if LLVM_VERSION_MAJOR >= 12
+    passes.add(createDeadCodeEliminationPass());   // Remove simplified instructions
+#else
     passes.add(createDeadInstEliminationPass());   // Remove simplified instructions
+#endif
     passes.add(createCFGSimplificationPass());     // Merge & remove BBs
     passes.add(createLowerSwitchPass());           // simplify cfg will generate switch-case instruction
     if (profiling) {

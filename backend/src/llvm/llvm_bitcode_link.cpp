@@ -98,7 +98,7 @@ namespace gbe
         if (callFunc && callFunc->getIntrinsicID() != 0)
           continue;
 
-        std::string fnName = call->getCalledValue()->stripPointerCasts()->getName();
+        std::string fnName = call->getCalledOperand()->stripPointerCasts()->getName().str();
 
         if (!MFS.insert(fnName).second) {
           continue;

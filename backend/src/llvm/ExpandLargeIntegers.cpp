@@ -328,7 +328,7 @@ static Value *buildVectorOrScalar(ConversionState &State, IRBuilder<> &IRB, Smal
     // splited, that's why these temporary values should be erased.
     bool KeepInsert = isLegalBitSize(ElemTy->getPrimitiveSizeInBits() * ElemNo);
     for (unsigned i = 0; i < ElemNo; ++i) {
-      Value *tmp = vec ? vec : UndefValue::get(VectorType::get(ElemTy, ElemNo));
+      Value *tmp = vec ? vec : UndefValue::get(FixedVectorType::get(ElemTy, ElemNo));
       Value *idx = ConstantInt::get(IntTy, i);
       vec = IRB.CreateInsertElement(tmp, Elements[i], idx);
       if (!KeepInsert && !isa<Constant>(vec)) {
@@ -373,7 +373,7 @@ static void unifyElementType(IRBuilder<> &IRB, SmallVector<Value *, 16> &Src, Sm
       assert((Size % MinWidth) == 0);
 
       if (Size > MinWidth) {
-        VectorType *VecTy = VectorType::get(ElemTy, Size/MinWidth);
+        FixedVectorType *VecTy = FixedVectorType::get(ElemTy, Size/MinWidth);
         Value *Casted = IRB.CreateBitCast(Src[i], VecTy);
         for (unsigned j = 0; j < Size/MinWidth; j++)
           Dst.push_back(IRB.CreateExtractElement(Casted, ConstantInt::get(IntTy, j)));
@@ -462,7 +462,7 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
       unsigned ElemNo = Unified.size();
       Type *ElemTy = Unified[0]->getType();
       for (unsigned i = 0; i < ElemNo; ++i) {
-        Value *tmp = vec ? vec : UndefValue::get(VectorType::get(ElemTy, ElemNo));
+        Value *tmp = vec ? vec : UndefValue::get(FixedVectorType::get(ElemTy, ElemNo));
         Value *idx = ConstantInt::get(IntTy, i);
         vec = IRB.CreateInsertElement(tmp, Unified[i], idx);
       }
@@ -472,7 +472,7 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
     } else {
       // vector to integer
       assert(Operand->getType()->isVectorTy());
-      VectorType *VecTy = cast<VectorType>(Operand->getType());
+      FixedVectorType *VecTy = cast<FixedVectorType>(Operand->getType());
       Type *LargeTy = Inst->getType();
       Type *ElemTy = VecTy->getElementType();
       unsigned ElemNo = VecTy->getNumElements();
@@ -692,13 +692,13 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
     Value *Loty = IRB.CreateBitCast(Op, Tys.Lo->getPointerTo(AddrSpace),
                                     Twine(Op->getName(), ".loty"));
     Value *Lo =
-        IRB.CreateAlignedLoad(Loty, Align.Lo, Twine(Load->getName(), ".lo"));
+        IRB.CreateAlignedLoad(Tys.Lo, Loty, MaybeAlign(Align.Lo), Twine(Load->getName(), ".lo"));
     Value *HiAddr =
-        IRB.CreateConstGEP1_32(Loty, 1, Twine(Op->getName(), ".hi.gep"));
+        IRB.CreateConstGEP1_32(Tys.Lo, Loty, 1, Twine(Op->getName(), ".hi.gep"));
     Value *HiTy = IRB.CreateBitCast(HiAddr, Tys.Hi->getPointerTo(AddrSpace),
                                     Twine(Op->getName(), ".hity"));
     Value *Hi =
-        IRB.CreateAlignedLoad(HiTy, Align.Hi, Twine(Load->getName(), ".hi"));
+        IRB.CreateAlignedLoad(Tys.Hi, HiTy, MaybeAlign(Align.Hi), Twine(Load->getName(), ".hi"));
     State.recordConverted(Load, ValuePair(Lo, Hi));
 
   } else if (StoreInst *Store = dyn_cast<StoreInst>(Inst)) {
@@ -709,12 +709,12 @@ static void convertInstruction(Instruction *Inst, ConversionState &State,
     AlignPair Align = getAlign(DL, Store, Store->getValueOperand()->getType());
     Value *Loty = IRB.CreateBitCast(Ptr, Tys.Lo->getPointerTo(AddrSpace),
                                     Twine(Ptr->getName(), ".loty"));
-    Value *Lo = IRB.CreateAlignedStore(StoreVals.Lo, Loty, Align.Lo);
+    Value *Lo = IRB.CreateAlignedStore(StoreVals.Lo, Loty, MaybeAlign(Align.Lo));
     Value *HiAddr =
-        IRB.CreateConstGEP1_32(Loty, 1, Twine(Ptr->getName(), ".hi.gep"));
+        IRB.CreateConstGEP1_32(Tys.Lo, Loty, 1, Twine(Ptr->getName(), ".hi.gep"));
     Value *HiTy = IRB.CreateBitCast(HiAddr, Tys.Hi->getPointerTo(AddrSpace),
                                     Twine(Ptr->getName(), ".hity"));
-    Value *Hi = IRB.CreateAlignedStore(StoreVals.Hi, HiTy, Align.Hi);
+    Value *Hi = IRB.CreateAlignedStore(StoreVals.Hi, HiTy, MaybeAlign(Align.Hi));
     State.recordConverted(Store, ValuePair(Lo, Hi));
 
   } else if (ICmpInst *Icmp = dyn_cast<ICmpInst>(Inst)) {

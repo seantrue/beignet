@@ -230,7 +230,7 @@ namespace gbe
     ir::Type type;
     Type *llvmType = value->getType();
     if (llvmType->isVectorTy() == true) {
-      VectorType *vectorType = cast<VectorType>(llvmType);
+      FixedVectorType *vectorType = cast<FixedVectorType>(llvmType);
       Type *elementType = vectorType->getElementType();
       elemNum = vectorType->getNumElements();
       if (useUnsigned)
@@ -304,7 +304,7 @@ namespace gbe
       TYPESIZEVEC(long,8)
       TYPESIZEVEC(unsigned long,8)
       else{
-        StructType *StrTy = M->getTypeByName("struct."+name);
+        StructType *StrTy = StructType::getTypeByName(M->getContext(), "struct."+name);
         if(StrTy)
           return getTypeByteSize(unit,StrTy);
       }
@@ -376,9 +376,9 @@ namespace gbe
           GBE_ASSERT(index == 0);
           return this->_newScalar(value, key, type, index, uniform);
           break;
-        case Type::VectorTyID:
+        case Type::FixedVectorTyID:
         {
-          auto vectorType = cast<VectorType>(type);
+          auto vectorType = cast<FixedVectorType>(type);
           auto elementType = vectorType->getElementType();
           auto elementTypeID = elementType->getTypeID();
           if (elementTypeID != Type::IntegerTyID &&
@@ -1407,8 +1407,8 @@ namespace gbe
           pointerBaseMap.insert(std::make_pair(newLocBase, ConstantPointerNull::get(cast<PointerType>(pointerOp->getType()))));
 
           if (isLoad) {
-            Value *loadedBase = Builder.CreateLoad(newLocBase);
-            Value *loadedBti = Builder.CreateLoad(newLocBti);
+            Value *loadedBase = Builder.CreateLoad(newLocBase->getType()->getPointerElementType(), newLocBase);
+            Value *loadedBti = Builder.CreateLoad(newLocBti->getType()->getPointerElementType(), newLocBti);
 
             BtiValueMap.insert(std::make_pair(theUser, loadedBti));
             pointerBaseMap.insert(std::make_pair(theUser, loadedBase));
@@ -1532,7 +1532,7 @@ namespace gbe
             EltTy = getEltType(EltTy, TypeIndex);
         }
 
-        ir::Constant cc = unit.getConstantSet().getConstant(pointer->getName());
+        ir::Constant cc = unit.getConstantSet().getConstant(pointer->getName().str());
         unsigned int defOffset = cc.getOffset();
         relocs.push_back(ir::RelocEntry(offset, defOffset + constantOffset));
 
@@ -1547,7 +1547,7 @@ namespace gbe
       return;
     }
     if (isa<GlobalVariable>(c)) {
-      ir::Constant cc = unit.getConstantSet().getConstant(c->getName());
+      ir::Constant cc = unit.getConstantSet().getConstant(c->getName().str());
       unsigned int defOffset = cc.getOffset();
 
       relocs.push_back(ir::RelocEntry(offset, defOffset));
@@ -1610,10 +1610,10 @@ namespace gbe
           }
           break;
         }
-      case Type::TypeID::VectorTyID:
+      case Type::TypeID::FixedVectorTyID:
         {
           const ConstantDataSequential *cds = dyn_cast<ConstantDataSequential>(c);
-          const VectorType *vecTy = cast<VectorType>(type);
+          const FixedVectorType *vecTy = cast<FixedVectorType>(type);
           GBE_ASSERT(cds);
           getSequentialData(cds, mem, offset);
           if(vecTy->getNumElements() == 3) // OCL spec require align to vec4
@@ -1791,7 +1791,7 @@ namespace gbe
     if (dyn_cast<ConstantAggregateZero>(CPV)) {
       Type* Ty = CPV->getType();
       if(Ty->isVectorTy())
-        Ty = (cast<VectorType>(Ty))->getElementType();
+        Ty = (cast<FixedVectorType>(Ty))->getElementType();
       if (Ty == Type::getInt1Ty(CPV->getContext())) {
         const bool b = 0;
         return ctx.newImmediate(b);
@@ -1937,9 +1937,9 @@ namespace gbe
       case Type::PointerTyID:
         regTranslator.newScalar(value, key, 0, uniform);
         break;
-      case Type::VectorTyID:
+      case Type::FixedVectorTyID:
       {
-        auto vectorType = cast<VectorType>(type);
+        auto vectorType = cast<FixedVectorType>(type);
         const uint32_t elemNum = vectorType->getNumElements();
         for (uint32_t elemID = 0; elemID < elemNum; ++elemID)
           regTranslator.newScalar(value, key, elemID, uniform);
@@ -2160,7 +2160,7 @@ namespace gbe
       Type *stype = vtype;
       uint32_t elemNum = 0;
       if (vtype->isVectorTy()) {
-        VectorType *vectorType = cast<VectorType>(vtype);
+        FixedVectorType *vectorType = cast<FixedVectorType>(vtype);
         stype = vectorType->getElementType();
         elemNum = vectorType->getNumElements();
       }
@@ -2320,7 +2320,7 @@ namespace gbe
         Type* stype = vtype;
         uint32_t elemNum = 0;
         if(vtype->isVectorTy()) {
-          VectorType *vectorType = cast<VectorType>(vtype);
+          FixedVectorType *vectorType = cast<FixedVectorType>(vtype);
           stype = vectorType->getElementType();
           elemNum = vectorType->getNumElements();
         }
@@ -2424,7 +2424,7 @@ namespace gbe
 
         // add support for vector argument.
         if(type->isVectorTy()) {
-          VectorType *vectorType = cast<VectorType>(type);
+          FixedVectorType *vectorType = cast<FixedVectorType>(type);
           ir::Register reg = getRegister(&*I, 0);
           Type *elemType = vectorType->getElementType();
           const uint32_t elemSize = getTypeByteSize(unit, elemType);
@@ -3011,7 +3011,7 @@ namespace gbe
         } else {
           this->newRegister(const_cast<GlobalVariable*>(&v));
           ir::Register reg = regTranslator.getScalar(const_cast<GlobalVariable*>(&v), 0);
-          ir::Constant &con = unit.getConstantSet().getConstant(v.getName());
+          ir::Constant &con = unit.getConstantSet().getConstant(v.getName().str());
           if (!legacyMode) {
             ir::Register regload = ctx.reg(getFamily(getType(ctx, v.getType())));
             ctx.LOADI(getType(ctx, v.getType()), regload, ctx.newIntegerImmediate(con.getOffset(), getType(ctx, v.getType())));
@@ -3213,7 +3213,7 @@ namespace gbe
         GBE_ASSERTM(false, "Unsupported calling convention");
     }
 
-    ctx.startFunction(F.getName());
+    ctx.startFunction(F.getName().str());
 
     ir::Function &fn = ctx.getFunction();
     this->regTranslator.clear();
@@ -3684,7 +3684,7 @@ namespace gbe
    *  load/store, so keep empty function here */
   void GenWriter::regAllocateInsertElement(InsertElementInst &I) {}
   void GenWriter::emitInsertElement(InsertElementInst &I) {
-    const VectorType *type = dyn_cast<VectorType>(I.getType());
+    const FixedVectorType *type = dyn_cast<FixedVectorType>(I.getType());
     GBE_ASSERT(type);
     const int elemNum = type->getNumElements();
 
@@ -3811,10 +3811,10 @@ namespace gbe
 
   void GenWriter::regAllocateCallInst(CallInst &I) {
     Value *dst = &I;
-    Value *Callee = I.getCalledValue();
+    Value *Callee = I.getCalledOperand();
     GBE_ASSERT(ctx.getFunction().getProfile() == ir::PROFILE_OCL);
-    GBE_ASSERT(isa<InlineAsm>(I.getCalledValue()) == false);
-    if(I.getNumArgOperands()) GBE_ASSERT(I.hasStructRetAttr() == false);
+    GBE_ASSERT(isa<InlineAsm>(I.getCalledOperand()) == false);
+    if(I.arg_size()) GBE_ASSERT(I.hasStructRetAttr() == false);
 
     // We only support a small number of intrinsics right now
     if (Function *F = I.getCalledFunction()) {
@@ -3871,7 +3871,7 @@ namespace gbe
       }
     }
     // Get the name of the called function and handle it
-    const std::string fnName = Callee->stripPointerCasts()->getName();
+    const std::string fnName = Callee->stripPointerCasts()->getName().str();
     auto genIntrinsicID = intrinsicMap.find(fnName);
     switch (genIntrinsicID) {
       case GEN_OCL_GET_GROUP_ID0:
@@ -4894,8 +4894,8 @@ namespace gbe
         }
       } else {
         // Get the name of the called function and handle it
-        Value *Callee = I.getCalledValue();
-        const std::string fnName = Callee->stripPointerCasts()->getName();
+        Value *Callee = I.getCalledOperand();
+        const std::string fnName = Callee->stripPointerCasts()->getName().str();
         auto genIntrinsicID = intrinsicMap.find(fnName);
 
         // Get the function arguments
@@ -5914,7 +5914,7 @@ namespace gbe
     Type *elemType = llvmType;
     unsigned elemNum = 1;
     if (!isScalarType(llvmType)) {
-      VectorType *vectorType = cast<VectorType>(llvmType);
+      FixedVectorType *vectorType = cast<FixedVectorType>(llvmType);
       elemType = vectorType->getElementType();
       elemNum = vectorType->getNumElements();
     }
@@ -5956,7 +5956,7 @@ namespace gbe
     this->isLoad = IsLoad;
     Type *scalarType = llvmType;
     if (!isScalarType(llvmType)) {
-      VectorType *vectorType = cast<VectorType>(llvmType);
+      FixedVectorType *vectorType = cast<FixedVectorType>(llvmType);
       scalarType = vectorType->getElementType();
     }
 
@@ -6008,7 +6008,7 @@ namespace gbe
     }
     // A vector type requires to build a tuple
     else {
-      VectorType *vectorType = cast<VectorType>(llvmType);
+      FixedVectorType *vectorType = cast<FixedVectorType>(llvmType);
       Type *elemType = vectorType->getElementType();
 
       // We follow OCL spec and support 2,3,4,8,16 elements only

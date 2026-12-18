@@ -341,7 +341,7 @@ error:
       return false;
     }
 
-    std::string fmt = fmt_arg->getAsCString();
+    std::string fmt = fmt_arg->getAsCString().str();
     if (fmt.size() == 0)
       return false;
 
@@ -437,8 +437,8 @@ error:
         if ( callFunc->getIntrinsicID() != 0)
           continue;
 
-        Value *Callee = call->getCalledValue();
-        const std::string fnName = Callee->getName();
+        Value *Callee = call->getCalledOperand();
+        const std::string fnName = Callee->getName().str();
 
         if (fnName != "__gen_ocl_printf_stub" && fnName != "__gen_ocl_puts_stub")
           continue;
@@ -595,10 +595,10 @@ error:
 
         break;
 
-      case Type::VectorTyID: {
+      case Type::FixedVectorTyID: {
         Type* vect_type = arg->getType();
-        Type* elt_type = vect_type->getVectorElementType();
-        int vec_num = vect_type->getVectorNumElements();
+        Type* elt_type = cast<FixedVectorType>(vect_type)->getElementType();
+        int vec_num = cast<FixedVectorType>(vect_type)->getNumElements();
         bool sign = false;
 
         if (vec_num != slot.state.vector_n) {
@@ -630,7 +630,7 @@ error:
             if (elt_type != elt_dst_type) {
               Value *II = NULL;
               for (int i = 0; i < vec_num; i++) {
-                Value *vec = II ? II : UndefValue::get(VectorType::get(elt_dst_type, vec_num));
+                Value *vec = II ? II : UndefValue::get(FixedVectorType::get(elt_dst_type, vec_num));
                 Value *cv = ConstantInt::get(Type::getInt32Ty(elt_type->getContext()), i);
                 Value *org = builder->CreateExtractElement(arg, cv);
                 Value *cvt = builder->CreateIntCast(org, elt_dst_type, sign);
@@ -658,7 +658,7 @@ error:
             if (elt_type->getTypeID() != Type::FloatTyID) {
               Value *II = NULL;
               for (int i = 0; i < vec_num; i++) {
-                Value *vec = II ? II : UndefValue::get(VectorType::get(Type::getFloatTy(elt_type->getContext()), vec_num));
+                Value *vec = II ? II : UndefValue::get(FixedVectorType::get(Type::getFloatTy(elt_type->getContext()), vec_num));
                 Value *cv = ConstantInt::get(Type::getInt32Ty(elt_type->getContext()), i);
                 Value *org = builder->CreateExtractElement(arg, cv);
                 Value* cvt  = builder->CreateFPCast(org, Type::getFloatTy(module->getContext()));

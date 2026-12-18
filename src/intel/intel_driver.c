@@ -292,26 +292,6 @@ intel->x11_display = NULL;
 intel->fd = -1;
 }
 
-static int
-intel_driver_check_device(int dev_fd)
-{
-  // Ensure that this is actually an i915 DRM device.
-  drmVersion *version;
-  int ret;
-  version = drmGetVersion(dev_fd);
-  if (!version) {
-    fprintf(stderr, "drmGetVersion(%d) failed: %s\n", dev_fd, strerror(errno));
-    close(dev_fd);
-    return 0;
-  }
-  ret = !strcmp(version->name, "i915");
-  drmFreeVersion(version);
-  // Don't print an error here if this device is using a different driver,
-  // because we might be iterating over multiple devices looking for a
-  // compatible one.
-  return ret;
-}
-
 LOCAL int
 intel_driver_is_active(intel_driver_t *driver) {
 return driver->fd >= 0;
@@ -369,11 +349,6 @@ if (!intel_driver_check_device(dev_fd)) {
   return 0;
 }
 
-if (!intel_driver_check_device(dev_fd)) {
-  close(dev_fd);
-  return 0;
-}
-
 // Check that we're authenticated
 memset(&client, 0, sizeof(drm_client_t));
 ret = ioctl(dev_fd, DRM_IOCTL_GET_CLIENT, &client);
@@ -403,11 +378,6 @@ int dev_fd, ret;
 dev_fd = open(dev_name, O_RDWR);
 if (dev_fd == -1)
   return 0;
-
-if (!intel_driver_check_device(dev_fd)) {
-  close(dev_fd);
-  return 0;
-}
 
 if (!intel_driver_check_device(dev_fd)) {
   close(dev_fd);

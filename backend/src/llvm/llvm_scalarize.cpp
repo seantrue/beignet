@@ -178,7 +178,7 @@ namespace gbe {
       if(!type)
         return type;
       switch(type->getTypeID()) {
-      case Type::VectorTyID:
+      case Type::FixedVectorTyID:
       case Type::ArrayTyID:
         return GetBasicType(type->getContainedType(0));
       default:
@@ -188,8 +188,8 @@ namespace gbe {
     }
 
     int GetComponentCount(const Type* type)  {
-      if (type && type->getTypeID() == Type::VectorTyID)
-        return llvm::dyn_cast<VectorType>(type)->getNumElements();
+      if (type && type->getTypeID() == Type::FixedVectorTyID)
+        return llvm::dyn_cast<FixedVectorType>(type)->getNumElements();
       else
         return 1;
     }
@@ -652,8 +652,8 @@ namespace gbe {
           break;
         }
       } else {
-        Value *Callee = call->getCalledValue();
-        const std::string fnName = Callee->getName();
+        Value *Callee = call->getCalledOperand();
+        const std::string fnName = Callee->getName().str();
         auto genIntrinsicID = intrinsicMap.find(fnName);
 
         // Get the function arguments
@@ -815,7 +815,7 @@ namespace gbe {
             Value* foo_i = getComponent(i, foo);
             assert(foo_i && "There is unhandled vector component");
             Value* idxs_i[] = {ConstantInt::get(intTy,0), ConstantInt::get(intTy,i)};
-            Value* storePtr_i = builder->CreateGEP(Alloc, idxs_i);
+            Value* storePtr_i = builder->CreateGEP(cast<AllocaInst>(Alloc)->getAllocatedType(), Alloc, idxs_i);
             builder->CreateStore(foo_i, storePtr_i);
           }
           vectorAlloca[foo] = Alloc;
@@ -823,8 +823,8 @@ namespace gbe {
         else Alloc = vectorAlloca[foo];
 
         Value* Idxs[] = {ConstantInt::get(intTy,0), extr->getOperand(1)};
-        Value* getPtr = builder->CreateGEP(Alloc, Idxs);
-        Value* loadComp = builder->CreateLoad(getPtr);
+        Value* getPtr = builder->CreateGEP(cast<AllocaInst>(Alloc)->getAllocatedType(), Alloc, Idxs);
+        Value* loadComp = builder->CreateLoad(extr->getType(), getPtr);
         extr->replaceAllUsesWith(loadComp);
         return true;
     }

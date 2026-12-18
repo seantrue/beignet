@@ -146,6 +146,30 @@
 #include "llvm/Support/Error.h"
 #endif
 
+#if LLVM_VERSION_MAJOR >= 11
+/* LLVM 11 removed llvm::CallSite. Provide the small subset of its interface
+ * beignet uses, as a thin wrapper over llvm::CallBase. */
+namespace gbe_compat {
+class CallSite {
+  llvm::CallBase *CB;
+public:
+  typedef llvm::User::op_iterator arg_iterator;
+  CallSite(llvm::Value *V) : CB(llvm::dyn_cast_or_null<llvm::CallBase>(V)) {}
+  explicit operator bool() const { return CB != nullptr; }
+  llvm::Instruction *getInstruction() const { return CB; }
+  arg_iterator arg_begin() const { return CB->arg_begin(); }
+  arg_iterator arg_end() const { return CB->arg_end(); }
+  unsigned arg_size() const { return CB->arg_size(); }
+  llvm::Value *getArgument(unsigned i) const { return CB->getArgOperand(i); }
+  llvm::Value *getCalledValue() const { return CB->getCalledOperand(); }
+  llvm::Value *getCalledOperand() const { return CB->getCalledOperand(); }
+  llvm::Function *getCalledFunction() const { return CB->getCalledFunction(); }
+  void setCallingConv(llvm::CallingConv::ID CC) { CB->setCallingConv(CC); }
+};
+}
+using gbe_compat::CallSite;
+#endif
+
 #endif /*GBE_COMPILER_AVAILABLE */
 
 #endif /* __GBE_IR_LLVM_INCLUDES_HPP__ */

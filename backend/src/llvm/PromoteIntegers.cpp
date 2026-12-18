@@ -261,15 +261,15 @@ static Value *splitLoad(LoadInst *Inst, ConversionState &State) {
       LoType->getPointerTo(AddrSpace),
       OrigPtr->getName() + ".loty");
   Value *LoadLo = IRB.CreateAlignedLoad(
-      BCLo, Inst->getAlignment(), Inst->getName() + ".lo");
+      LoType, BCLo, MaybeAlign(Inst->getAlignment()), Inst->getName() + ".lo");
   Value *LoExt = IRB.CreateZExt(LoadLo, NewType, LoadLo->getName() + ".ext");
-  Value *GEPHi = IRB.CreateConstGEP1_32(BCLo, 1, OrigPtr->getName() + ".hi");
+  Value *GEPHi = IRB.CreateConstGEP1_32(LoType, BCLo, 1, OrigPtr->getName() + ".hi");
   Value *BCHi = IRB.CreateBitCast(
         GEPHi,
         HiType->getPointerTo(AddrSpace),
         OrigPtr->getName() + ".hity");
 
-  Value *LoadHi = IRB.CreateLoad(BCHi, Inst->getName() + ".hi");
+  Value *LoadHi = IRB.CreateLoad(HiType, BCHi, Inst->getName() + ".hi");
   if (!isLegalSize(Width - LoWidth)) {
     LoadHi = splitLoad(cast<LoadInst>(LoadHi), State);
   }
@@ -311,11 +311,11 @@ static Value *splitStore(StoreInst *Inst, ConversionState &State) {
       OrigPtr->getName() + ".loty");
   Value *LoTrunc = IRB.CreateTrunc(
       OrigVal, LoType, OrigVal->getName() + ".lo");
-  IRB.CreateAlignedStore(LoTrunc, BCLo, Inst->getAlignment());
+  IRB.CreateAlignedStore(LoTrunc, BCLo, MaybeAlign(Inst->getAlignment()));
 
   Value *HiLShr = IRB.CreateLShr(
       OrigVal, LoWidth, OrigVal->getName() + ".hi.sh");
-  Value *GEPHi = IRB.CreateConstGEP1_32(BCLo, 1, OrigPtr->getName() + ".hi");
+  Value *GEPHi = IRB.CreateConstGEP1_32(LoType, BCLo, 1, OrigPtr->getName() + ".hi");
   Value *HiTrunc = IRB.CreateTrunc(
       HiLShr, HiType, OrigVal->getName() + ".hi");
   Value *BCHi = IRB.CreateBitCast(

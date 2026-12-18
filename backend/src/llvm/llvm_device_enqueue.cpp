@@ -45,7 +45,7 @@ namespace gbe {
       return NULL;
 
     /* This is a fake, to check the function bitcast is for block or not */
-    std::string fnName = Fn->getName();
+    std::string fnName = Fn->getName().str();
     if(fnName.find("_invoke") == std::string::npos)
       return NULL;
 
@@ -124,11 +124,15 @@ namespace gbe {
 
     Function::arg_iterator NewFnArgIt = NewFn->arg_begin();
     for (Function::arg_iterator I = Fn->arg_begin(), E = Fn->arg_end(); I != E; ++I) {
-      std::string ArgName = I->getName();
+      std::string ArgName = I->getName().str();
       NewFnArgIt->setName(ArgName);
       VMap[&*I] = &(*NewFnArgIt++);
     }
+    #if LLVM_VERSION_MAJOR >= 13
+    CloneFunctionInto(NewFn, Fn, VMap, CloneFunctionChangeType::GlobalChanges, Returns);
+#else
     CloneFunctionInto(NewFn, Fn, VMap, /*ModuleLevelChanges=*/true, Returns);
+#endif
 
     Fn->setName("__d" + Fn->getName());
     mod->getFunctionList().push_back(NewFn);
@@ -198,7 +202,7 @@ namespace gbe {
            * invoke pointer to store the index in the unit's block functions index.*/
           Function *Fn = dyn_cast<Function>(bt->getOperand(0));
 
-          std::string fnName = Fn->getName();
+          std::string fnName = Fn->getName().str();
           int index = -1;
           for(size_t i=0; i<unit.blockFuncs.size(); i++) {
             if(unit.blockFuncs[i] == fnName) {
@@ -241,7 +245,7 @@ namespace gbe {
             //unnamed call function, parse the use to find the define of called function
             SmallVector<Value*, 16> args(CI->op_begin(), CI->op_end()-1);
 
-            Value *v = CI->getCalledValue();
+            Value *v = CI->getCalledOperand();
             BitCastInst* bt = dyn_cast<BitCastInst>(v);
             if(bt == NULL)
               continue;
@@ -376,14 +380,14 @@ namespace gbe {
               //enqueue function with slm, convert to __gen_enqueue_kernel_slm call
               //store the slm information to a alloca address.
               int start = block_index + 1 + 1;  //the first is count, skip
-              int count = CI->getNumArgOperands() - start;
+              int count = CI->arg_size() - start;
               Type *intTy = IntegerType::get(mod->getContext(), 32);
               Type *int64Ty = IntegerType::get(mod->getContext(), 64);
 
               AllocaInst *AI = builder.CreateAlloca(intTy, ConstantInt::get(intTy, count));
 
-              for(uint32_t i = start; i < CI->getNumArgOperands(); i++) {
-                Value *ptr = builder.CreateGEP(AI, ConstantInt::get(intTy, i-start));
+              for(uint32_t i = start; i < CI->arg_size(); i++) {
+                Value *ptr = builder.CreateGEP(AI->getAllocatedType(), AI, ConstantInt::get(intTy, i-start));
                 Value *argSize = CI->getArgOperand(i);
                 if (argSize->getType() == int64Ty) {
                   argSize = builder.CreateTrunc(argSize, intTy);

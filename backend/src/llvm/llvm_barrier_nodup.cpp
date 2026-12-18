@@ -73,6 +73,10 @@ namespace gbe {
             } else {
               if (F.hasFnAttribute(Attribute::NoDuplicate)) {
                 auto attrs = F.getAttributes();
+#if LLVM_VERSION_MAJOR >= 14
+                F.removeFnAttr(Attribute::NoDuplicate);
+                (void)attrs;
+#else
                 F.setAttributes(attrs.removeAttribute(M.getContext(),
 #if LLVM_VERSION_MAJOR * 10 + LLVM_VERSION_MINOR >= 50
                                 AttributeList::FunctionIndex,
@@ -80,6 +84,7 @@ namespace gbe {
                                 AttributeSet::FunctionIndex,
 #endif
                                 Attribute::NoDuplicate));
+#endif
                 changed = true;
               }
             }

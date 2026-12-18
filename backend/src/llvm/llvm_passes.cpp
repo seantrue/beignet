@@ -94,9 +94,9 @@ namespace gbe
   {
     switch (Ty->getTypeID()) {
       case Type::VoidTyID: NOT_SUPPORTED;
-      case Type::VectorTyID:
+      case Type::FixedVectorTyID:
       {
-        const VectorType* VecTy = cast<VectorType>(Ty);
+        const FixedVectorType* VecTy = cast<FixedVectorType>(Ty);
         uint32_t elemNum = VecTy->getNumElements();
         if (elemNum == 3) elemNum = 4; // OCL spec
         return elemNum * getTypeByteSize(unit, VecTy->getElementType());
@@ -138,9 +138,9 @@ namespace gbe
       case Type::HalfTyID:    return 16;
       case Type::FloatTyID:   return 32;
       case Type::DoubleTyID:  return 64;
-      case Type::VectorTyID:
+      case Type::FixedVectorTyID:
       {
-        const VectorType* VecTy = cast<VectorType>(Ty);
+        const FixedVectorType* VecTy = cast<FixedVectorType>(Ty);
         uint32_t numElem = VecTy->getNumElements();
         if(numElem == 3) numElem = 4; // OCL spec
         return numElem * getTypeBitSize(unit, VecTy->getElementType());
@@ -184,10 +184,12 @@ namespace gbe
     Type *elementType = NULL;
     if (PointerType* ptrType = dyn_cast<PointerType>(eltTy))
       elementType = ptrType->getElementType();
-    else if(SequentialType * seqType = dyn_cast<SequentialType>(eltTy))
-      elementType = seqType->getElementType();
-    else if(CompositeType * compTy= dyn_cast<CompositeType>(eltTy))
-      elementType = compTy->getTypeAtIndex(index);
+    else if(ArrayType * arrTy = dyn_cast<ArrayType>(eltTy))
+      elementType = arrTy->getElementType();
+    else if(FixedVectorType * vecTy = dyn_cast<FixedVectorType>(eltTy))
+      elementType = vecTy->getElementType();
+    else if(StructType * structTy = dyn_cast<StructType>(eltTy))
+      elementType = structTy->getTypeAtIndex(index);
     GBE_ASSERT(elementType);
     return elementType;
   }

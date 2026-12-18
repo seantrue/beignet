@@ -661,6 +661,11 @@ namespace gbe {
       args.push_back("-fblocks");
     } else
       args.push_back("spir");
+#if LLVM_VERSION_MAJOR >= 8
+    // clang >= 8 predefines the cl_intel_device_side_avc_motion_estimation
+    // types; beignet's libocl defines its own, so keep clang's out.
+    args.push_back("-cl-ext=-cl_intel_device_side_avc_motion_estimation");
+#endif
     args.push_back("stringInput.cl");
     args.push_back("-ffp-contract=on");
     if(OCL_DEBUGINFO) args.push_back("-g");
