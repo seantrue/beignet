@@ -34,6 +34,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 
 #if defined(__ANDROID__)
 #define __thread

@@ -695,8 +695,12 @@ namespace gbe {
                 );
 
     clang::CompilerInvocation::CreateFromArgs(*CI,
+#if LLVM_VERSION_MAJOR < 10
                                               &args[0],
                                               &args[0] + args.size(),
+#else
+                                              clang::ArrayRef<const char*>(args),
+#endif
                                               Diags);
     // Create the compiler instance
     clang::CompilerInstance Clang;
@@ -783,7 +787,7 @@ namespace gbe {
     if (!dumpLLVMFileName.empty()) {
       std::error_code err;
       llvm::raw_fd_ostream ostream (dumpLLVMFileName.c_str(),
-                                    err, llvm::sys::fs::F_None);
+                                    err, llvm::sys::fs::OF_None);
       if (!err) {
         (*out_module)->print(ostream, 0);
       } //Otherwise, you'll have to make do without the dump.
@@ -792,7 +796,7 @@ namespace gbe {
     if (!dumpSPIRBinaryName.empty()) {
       std::error_code err;
       llvm::raw_fd_ostream ostream (dumpSPIRBinaryName.c_str(),
-                                    err, llvm::sys::fs::F_None);
+                                    err, llvm::sys::fs::OF_None);
       if (!err)
 #if LLVM_VERSION_MAJOR<7
         llvm::WriteBitcodeToFile(*out_module, ostream);
@@ -983,6 +987,12 @@ EXTEND_QUOTE:
         if(str.find("-dump-spir-binary=") != std::string::npos) {
           dumpSPIRBinaryName = str.substr(str.find("=") + 1);
           continue; // Don't push this str back; ignore it.
+        }
+
+        if(str == "-g") {
+            // The OpenCL 2.0 standard requires accepting -g,
+            // but does not require that it actually does anything
+            continue;
         }
 
         clOpt.push_back(str);
@@ -1242,8 +1252,12 @@ EXTEND_QUOTE:
       // Create the compiler invocation
       std::unique_ptr<clang::CompilerInvocation> CI(new clang::CompilerInvocation);
       return clang::CompilerInvocation::CreateFromArgs(*CI,
+#if LLVM_VERSION_MAJOR < 10
                                                        &args[0],
                                                        &args[0] + args.size(),
+#else
+                                                       clang::ArrayRef<const char*>(args),
+#endif
                                                        Diags);
     }
 #endif

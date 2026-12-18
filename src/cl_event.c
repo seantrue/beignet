@@ -22,6 +22,7 @@
 #include "cl_alloc.h"
 #include <string.h>
 #include <stdio.h>
+#include <time.h>
 
 // TODO: Need to move it to some device related file later.
 static void
