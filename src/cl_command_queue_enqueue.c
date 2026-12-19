@@ -21,6 +21,7 @@
 #include "cl_event.h"
 #include "cl_alloc.h"
 #include <stdio.h>
+#include <assert.h>
 
 static void *
 worker_thread_function(void *Arg)
@@ -65,6 +66,8 @@ worker_thread_function(void *Arg)
       if (cl_event_is_ready(e) <= CL_COMPLETE) {
         list_node_del(&e->enqueue_node);
         list_add_tail(&ready_list, &e->enqueue_node);
+        if (cl_event_get_status(e) > CL_SUBMITTED)
+          worker->unsubmitted++;
       } else if(!(queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE)){
         break; /* in in-order mode, can't skip over non-ready events */
       }
@@ -100,6 +103,17 @@ worker_thread_function(void *Arg)
     list_for_each_safe(pos, n, &ready_list)
     {
       e = list_entry(pos, _cl_event, enqueue_node);
+      if (!(queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE) &&
+          cl_event_get_status(e) > CL_SUBMITTED) {
+        /* In-order: submit, and only then let later commands bypass us,
+           before waiting for completion (exec to CL_COMPLETE passes
+           through CL_SUBMITTED anyway). */
+        cl_event_exec(e, CL_SUBMITTED, CL_FALSE);
+        CL_OBJECT_LOCK(queue);
+        assert(worker->unsubmitted > 0);
+        worker->unsubmitted--;
+        CL_OBJECT_UNLOCK(queue);
+      }
       cl_event_exec(e, CL_COMPLETE, CL_FALSE);
     }
 
@@ -154,6 +168,7 @@ cl_command_queue_init_enqueue(cl_command_queue queue)
   worker->queue = queue;
   worker->quit = CL_FALSE;
   worker->in_exec_status = CL_COMPLETE;
+  worker->unsubmitted = 0;
   worker->cookie = 8;
   list_init(&worker->enqueued_events);
 

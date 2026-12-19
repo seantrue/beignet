@@ -35,6 +35,10 @@ typedef struct _cl_command_queue_enqueue_worker {
   cl_bool quit;
   list_head enqueued_events;
   cl_uint in_exec_status; // Same value as CL_COMPLETE, CL_SUBMITTED ...
+  /* In-order mode: events the worker has taken off enqueued_events but not
+     yet submitted to the GPU. While it is non-zero a new command must not
+     bypass the worker, or it would reach the GPU ahead of them. */
+  cl_uint unsubmitted;
 } _cl_command_queue_enqueue_worker;
 
 typedef _cl_command_queue_enqueue_worker *cl_command_queue_enqueue_worker;
@@ -105,8 +109,16 @@ extern cl_int cl_command_queue_wait_flush(cl_command_queue queue);
 extern cl_event *cl_command_queue_record_in_queue_events(cl_command_queue queue, cl_uint *list_num);
 /* Whether it is valid to call cl_event_exec directly, instead of cl_command_queue_enqueue_event */
 static inline cl_bool cl_command_queue_allow_bypass_submit(cl_command_queue queue){
-  return (queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE)/* if out-of-order, always */
-    || list_empty(&queue->worker.enqueued_events);/* if in-order, only if empty */
+  cl_bool allow;
+  if (queue->props & CL_QUEUE_OUT_OF_ORDER_EXEC_MODE_ENABLE)
+    return CL_TRUE; /* if out-of-order, always */
+  /* If in-order, only when no earlier command is still waiting to reach
+     the GPU: none enqueued, and none taken by the worker but not yet
+     submitted. Read both under the queue lock the worker updates them with. */
+  CL_OBJECT_LOCK(queue);
+  allow = list_empty(&queue->worker.enqueued_events) && queue->worker.unsubmitted == 0;
+  CL_OBJECT_UNLOCK(queue);
+  return allow;
 }
 
 #endif /* __CL_COMMAND_QUEUE_H__ */
