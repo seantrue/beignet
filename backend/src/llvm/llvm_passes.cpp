@@ -385,10 +385,80 @@ namespace gbe
    * the last InstCombine and before each Scalarize pass. */
   class LowerUnaryOps : public FunctionPass {
     /* Integer intrinsics InstCombine forms from idioms since LLVM 12 */
+    /* Bit counts: the Gen writer handles ctpop/ctlz/cttz only on scalar
+     * i32 (ctpop maps to CBIT, which always yields u32). Since LLVM 12 the
+     * optimizer forms them from plain loops (e.g. a log2 while-loop), at any
+     * width and on vectors, so reduce everything else to scalar i32 calls. */
+    static Value *bitCount32(IRBuilder<> &B, Intrinsic::ID id, Value *x32) {
+      Module *M = B.GetInsertBlock()->getModule();
+      Function *F = Intrinsic::getDeclaration(M, id, {B.getInt32Ty()});
+      if (id == Intrinsic::ctpop) return B.CreateCall(F, {x32});
+      return B.CreateCall(F, {x32, B.getFalse()});  // defined for 0: 32
+    }
+    static Value *bitCountScalar(IRBuilder<> &B, Intrinsic::ID id, Value *x) {
+      Type *Ty = x->getType();
+      unsigned w = Ty->getIntegerBitWidth();
+      if (w == 64) {
+        Value *lo = B.CreateTrunc(x, B.getInt32Ty());
+        Value *hi = B.CreateTrunc(B.CreateLShr(x, 32), B.getInt32Ty());
+        Value *r;
+        if (id == Intrinsic::ctpop)
+          r = B.CreateAdd(bitCount32(B, id, lo), bitCount32(B, id, hi));
+        else {
+          // ctlz: hi != 0 ? ctlz(hi) : 32 + ctlz(lo); cttz mirrored
+          bool lz = id == Intrinsic::ctlz;
+          Value *first = lz ? hi : lo, *second = lz ? lo : hi;
+          r = B.CreateSelect(B.CreateICmpNE(first, B.getInt32(0)),
+                             bitCount32(B, id, first),
+                             B.CreateAdd(B.getInt32(32), bitCount32(B, id, second)));
+        }
+        return B.CreateZExt(r, Ty);
+      }
+      if (w == 32) return bitCount32(B, id, x);
+      // Narrow: count on the zero-extended value. ctlz over-counts the
+      // 32-w leading zeros; cttz of a zero input must give w, not 32.
+      Value *x32 = B.CreateZExt(x, B.getInt32Ty());
+      Value *r;
+      if (id == Intrinsic::ctlz)
+        r = B.CreateSub(bitCount32(B, id, x32), B.getInt32(32 - w));
+      else if (id == Intrinsic::cttz)
+        r = bitCount32(B, id, B.CreateOr(x32, B.getInt32(1u << w)));
+      else
+        r = bitCount32(B, id, x32);
+      return B.CreateTrunc(r, Ty);
+    }
+    static Value *lowerBitCount(IntrinsicInst *II) {
+      IRBuilder<> B(II);
+      Value *x = II->getArgOperand(0);
+      Intrinsic::ID id = II->getIntrinsicID();
+      auto *VTy = dyn_cast<FixedVectorType>(x->getType());
+      if (!VTy) return bitCountScalar(B, id, x);
+      Value *res = UndefValue::get(VTy);
+      for (unsigned i = 0; i < VTy->getNumElements(); ++i)
+        res = B.CreateInsertElement(res,
+                bitCountScalar(B, id, B.CreateExtractElement(x, i)), i);
+      return res;
+    }
+    static bool needsBitCountLowering(IntrinsicInst *II) {
+      Type *Ty = II->getArgOperand(0)->getType();
+      unsigned w = Ty->getScalarSizeInBits();
+      // i128 (OpenCL's reserved `long long`) has no Gen lowering at all:
+      // leave it for the Gen writer to report as unsupported.
+      if (w > 64) return false;
+      if (Ty->isVectorTy()) return true;
+      // scalar i32 ctpop/ctlz/cttz and i8/i16 ctlz/cttz are native
+      if (II->getIntrinsicID() == Intrinsic::ctpop) return w != 32;
+      return w == 64;
+    }
     static Value *lowerIntrinsic(IntrinsicInst *II) {
+      switch (II->getIntrinsicID()) {
+        case Intrinsic::ctpop: case Intrinsic::ctlz: case Intrinsic::cttz:
+          return lowerBitCount(II);
+        default: break;
+      }
       IRBuilder<> B(II);
       Value *a = II->getArgOperand(0);
-      Value *b = II->getArgOperand(1);
+      Value *b = II->arg_size() > 1 ? II->getArgOperand(1) : nullptr;
       switch (II->getIntrinsicID()) {
         case Intrinsic::abs:
           return B.CreateSelect(B.CreateICmpSLT(a, Constant::getNullValue(a->getType())),
@@ -450,6 +520,9 @@ namespace gbe
               case Intrinsic::copysign:
               case Intrinsic::minnum: case Intrinsic::maxnum:
                 worklist.push_back(&I); break;
+              case Intrinsic::ctpop: case Intrinsic::ctlz: case Intrinsic::cttz:
+                if (needsBitCountLowering(II)) worklist.push_back(&I);
+                break;
               default: break;
             }
           }

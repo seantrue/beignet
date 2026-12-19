@@ -3855,6 +3855,7 @@ namespace gbe
           break;
           case Intrinsic::ctlz:
           case Intrinsic::cttz:
+          case Intrinsic::ctpop:
           case Intrinsic::bswap:
             this->newRegister(&I);
           break;
@@ -3873,7 +3874,8 @@ namespace gbe
             this->newRegister(&I);
           break;
           default:
-          GBE_ASSERTM(false, "Unsupported intrinsics");
+            llvm::errs() << "beignet: unsupported LLVM intrinsic: " << I << "\n";
+            abort();
         }
         return;
       }
@@ -4809,6 +4811,13 @@ namespace gbe
               GBE_ASSERT(srcType == ir::TYPE_U32);
               ctx.ALU1(ir::OP_LZD, srcType, dst, src);
             }
+          }
+          break;
+          case Intrinsic::ctpop:
+          {
+            // LowerUnaryOps reduces every other width and vectors to i32
+            GBE_ASSERT(I.getType()->isIntegerTy(32));
+            this->emitUnaryCallInst(I, CS, ir::OP_CBIT, ir::TYPE_U32);
           }
           break;
           case Intrinsic::cttz:
