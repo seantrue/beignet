@@ -689,6 +689,16 @@ namespace gbe {
     // types; beignet's libocl defines its own, so keep clang's out.
     args.push_back("-cl-ext=-cl_intel_device_side_avc_motion_estimation");
 #endif
+#if !defined(ENABLE_FP64) && LLVM_VERSION_MAJOR >= 13
+    // Without fp64 a double literal like 0.2 must be a float. Clang now
+    // decides that from whether the target supports cl_khr_fp64 (the SPIR
+    // target claims every extension), not from libocl's "cl_khr_fp64 :
+    // disable" pragma, so it emitted f64 arithmetic the Gen backend cannot
+    // run and release builds silently returned garbage. Removing the
+    // extension with -cl-ext breaks libocl's double declarations and is
+    // overridden by the PCH; making the constants single precision is not.
+    args.push_back("-cl-single-precision-constant");
+#endif
     args.push_back("stringInput.cl");
     args.push_back("-ffp-contract=on");
     if(OCL_DEBUGINFO) args.push_back("-g");
