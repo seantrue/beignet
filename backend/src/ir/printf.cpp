@@ -203,6 +203,120 @@ namespace gbe
         p += log.size;
       }
     }
+
+#define OUT_UPDATE_SZ(elt) SERIALIZE_OUT(elt, outs, ret_size)
+#define IN_UPDATE_SZ(elt) DESERIALIZE_IN(elt, ins, total_size)
+
+    static void outString(std::ostream& outs, const std::string& str, uint32_t& ret_size) {
+      uint32_t len = str.size();
+      OUT_UPDATE_SZ(len);
+      outs.write(str.data(), len);
+      ret_size += len;
+    }
+
+    static bool inString(std::istream& ins, std::string& str, uint32_t& total_size) {
+      uint32_t len = 0;
+      IN_UPDATE_SZ(len);
+      if (!ins || len > (1u << 24)) return false;
+      str.resize(len);
+      if (len) ins.read(&str[0], len);
+      total_size += len;
+      return (bool)ins;
+    }
+
+    uint32_t PrintfSet::serializeToBin(std::ostream& outs) {
+      uint32_t ret_size = 0;
+      OUT_UPDATE_SZ(magic_begin);
+      OUT_UPDATE_SZ(btiBuf);
+      uint32_t fmt_num = fmts.size();
+      OUT_UPDATE_SZ(fmt_num);
+      for (auto& f : fmts) {
+        OUT_UPDATE_SZ(f.first);
+        uint32_t slot_num = f.second.size();
+        OUT_UPDATE_SZ(slot_num);
+        for (auto& slot : f.second) {
+          OUT_UPDATE_SZ(slot.type);
+          if (slot.type == PRINTF_SLOT_TYPE_STRING) {
+            outString(outs, slot.str, ret_size);
+          } else if (slot.type == PRINTF_SLOT_TYPE_STATE) {
+            const PrintfState& st = slot.state;
+            OUT_UPDATE_SZ(st.left_justified);
+            OUT_UPDATE_SZ(st.sign_symbol);
+            OUT_UPDATE_SZ(st.alter_form);
+            OUT_UPDATE_SZ(st.zero_padding);
+            OUT_UPDATE_SZ(st.vector_n);
+            OUT_UPDATE_SZ(st.min_width);
+            OUT_UPDATE_SZ(st.precision);
+            OUT_UPDATE_SZ(st.length_modifier);
+            OUT_UPDATE_SZ(st.conversion_specifier);
+            OUT_UPDATE_SZ(st.out_buf_sizeof_offset);
+            outString(outs, st.str, ret_size);
+          }
+        }
+      }
+      OUT_UPDATE_SZ(magic_end);
+      OUT_UPDATE_SZ(ret_size);
+      return ret_size;
+    }
+
+    uint32_t PrintfSet::deserializeFromBin(std::istream& ins) {
+      uint32_t total_size = 0;
+      uint32_t magic = 0;
+      IN_UPDATE_SZ(magic);
+      if (magic != magic_begin)
+        return 0;
+      IN_UPDATE_SZ(btiBuf);
+      uint32_t fmt_num = 0;
+      IN_UPDATE_SZ(fmt_num);
+      if (!ins || fmt_num > (1u << 20))
+        return 0;
+      for (uint32_t i = 0; i < fmt_num; i++) {
+        uint32_t key = 0, slot_num = 0;
+        IN_UPDATE_SZ(key);
+        IN_UPDATE_SZ(slot_num);
+        if (!ins || slot_num > (1u << 20))
+          return 0;
+        PrintfFmt fmt;
+        for (uint32_t j = 0; j < slot_num; j++) {
+          PrintfSlot slot;
+          IN_UPDATE_SZ(slot.type);
+          if (slot.type == PRINTF_SLOT_TYPE_STRING) {
+            if (!inString(ins, slot.str, total_size)) return 0;
+          } else if (slot.type == PRINTF_SLOT_TYPE_STATE) {
+            PrintfState& st = slot.state;
+            IN_UPDATE_SZ(st.left_justified);
+            IN_UPDATE_SZ(st.sign_symbol);
+            IN_UPDATE_SZ(st.alter_form);
+            IN_UPDATE_SZ(st.zero_padding);
+            IN_UPDATE_SZ(st.vector_n);
+            IN_UPDATE_SZ(st.min_width);
+            IN_UPDATE_SZ(st.precision);
+            IN_UPDATE_SZ(st.length_modifier);
+            IN_UPDATE_SZ(st.conversion_specifier);
+            IN_UPDATE_SZ(st.out_buf_sizeof_offset);
+            if (!inString(ins, st.str, total_size)) return 0;
+          } else if (slot.type != PRINTF_SLOT_TYPE_NONE) {
+            return 0;
+          }
+          fmt.push_back(slot);
+        }
+        if (fmts.find(key) != fmts.end())
+          return 0;
+        fmts.insert(std::make_pair(key, fmt));
+      }
+      IN_UPDATE_SZ(magic);
+      if (magic != magic_end)
+        return 0;
+      uint32_t total_bytes = 0;
+      IN_UPDATE_SZ(total_bytes);
+      if (!ins || total_bytes + sizeof(total_size) != total_size)
+        return 0;
+      return total_size;
+    }
+
+#undef OUT_UPDATE_SZ
+#undef IN_UPDATE_SZ
+
   } /* namespace ir */
 } /* namespace gbe */
 

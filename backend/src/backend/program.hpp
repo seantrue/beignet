@@ -204,7 +204,9 @@ namespace gbe {
     /*! Get defined image value array */
     void getImageData(ImageInfo *images) const { imageSet->getData(images); }
 
-    static const uint32_t magic_begin = TO_MAGIC('K', 'E', 'R', 'N');
+    // 'KERP': kernel binaries now carry printf tables; older 'KERN'
+    // binaries are rejected rather than misparsed.
+    static const uint32_t magic_begin = TO_MAGIC('K', 'E', 'R', 'P');
     static const uint32_t magic_end = TO_MAGIC('N', 'R', 'E', 'K');
 
     /* format:

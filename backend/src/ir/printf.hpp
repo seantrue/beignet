@@ -245,6 +245,13 @@ namespace gbe
 
       void outputPrintf(void* buf_addr);
 
+      /*! Program binaries must carry the format tables, or printf output
+       *  is lost for programs created with clCreateProgramWithBinary. */
+      static const uint32_t magic_begin = TO_MAGIC('P', 'R', 'N', 'T');
+      static const uint32_t magic_end = TO_MAGIC('T', 'N', 'R', 'P');
+      uint32_t serializeToBin(std::ostream& outs);
+      uint32_t deserializeFromBin(std::istream& ins);
+
     private:
       std::map<uint32_t, PrintfFmt> fmts;
       friend struct LockOutput;

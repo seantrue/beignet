@@ -386,6 +386,16 @@ namespace gbe {
       OUT_UPDATE_SZ(has_imageset);
     }
 
+    /* printf format tables. */
+    int has_printfset = (printfSet && printfSet->getPrintfNum() > 0) ? 1 : 0;
+    OUT_UPDATE_SZ(has_printfset);
+    if (has_printfset) {
+      uint32_t sz = printfSet->serializeToBin(outs);
+      if (!sz)
+        return 0;
+      ret_size += sz;
+    }
+
     /* Code. */
     const char * code = getCode();
     OUT_UPDATE_SZ(getCodeSize());
@@ -517,6 +527,19 @@ namespace gbe {
     }
     else
       imageSet = NULL;
+
+    int has_printfset = 0;
+    IN_UPDATE_SZ(has_printfset);
+    if (has_printfset) {
+      printfSet = GBE_NEW(ir::PrintfSet);
+      uint32_t sz = printfSet->deserializeFromBin(ins);
+      if (sz == 0) {
+        return 0;
+      }
+      total_size += sz;
+    }
+    else
+      printfSet = NULL;
 
     IN_UPDATE_SZ(code_size);
     if (code_size) {
