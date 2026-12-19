@@ -1733,23 +1733,26 @@ namespace gbe
     return false;
   }
 
-  #define GET_EFFECT_DATA(_seq, _index, _tid) \
-    ((_tid == CONST_INT) ? _seq->getElementAsInteger(_index) : \
-    ((_tid == CONST_FLOAT) ? _seq->getElementAsFloat(_index) : \
-    _seq->getElementAsDouble(_index)))
-
   // typename P is for bool only, as c++ set the &vector<bool)vec[0] to void
   // type. We have to use uint8_t for bool vector.
   template <typename T, typename P>
   ir::ImmediateIndex GenWriter::processSeqConstant(ConstantDataSequential *seq,
                                                    int index, ConstTypeId tid) {
+    /* Convert each element straight to T. A single ?: expression here would
+     * give every branch the common type double, silently corrupting 64-bit
+     * integer constants above 2^53 (e.g. ULONG_MAX became 0). */
+    auto getEffectData = [&](uint32_t i) -> T {
+      if (tid == CONST_INT) return (T)seq->getElementAsInteger(i);
+      if (tid == CONST_FLOAT) return (T)seq->getElementAsFloat(i);
+      return (T)seq->getElementAsDouble(i);
+    };
     if (index >= 0) {
-      const T data = GET_EFFECT_DATA(seq, index, tid);
+      const T data = getEffectData(index);
       return ctx.newImmediate(data);
     } else {
       vector<P> array;
       for(uint32_t i = 0; i < seq->getNumElements(); i++)
-        array.push_back(GET_EFFECT_DATA(seq, i, tid));
+        array.push_back(getEffectData(i));
       return ctx.newImmediate((T*)&array[0], array.size());
     }
   }

@@ -237,6 +237,10 @@ again:
 
       if (p != begin) {
         std::string s(begin, size_t(p - begin));
+        // Literal text is printed verbatim at run time, so collapse the
+        // "%%" escape here.
+        for (size_t pos = 0; (pos = s.find("%%", pos)) != std::string::npos; ++pos)
+          s.erase(pos, 1);
         printf_fmt->push_back(PrintfSlot(s));
       }
 
@@ -579,10 +583,16 @@ error:
             }
 
             ConstantDataSequential* fmt_arg = dyn_cast<ConstantDataSequential>(arg0_ptr->getOperand(0));
-            if (!fmt_arg || !fmt_arg->isCString()) {
+            // A %s argument may contain an embedded NUL ("foo\0foo"); C
+            // semantics print up to the first one. isCString() rejects such
+            // strings, so accept any i8 string and truncate.
+            if (!fmt_arg || !fmt_arg->isString()) {
               return false;
             }
-            slot.state.str = fmt_arg->getAsCString();
+            {
+              StringRef s = fmt_arg->getAsString();
+              slot.state.str = s.substr(0, s.find('\0')).str();
+            }
             return true;
           }
           case PRINTF_CONVERSION_P: {
